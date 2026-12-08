@@ -1007,17 +1007,26 @@ public class KcpMemoryCli implements Callable<Integer> {
             System.out.println("Checking for updates...");
             UpdateChecker.Versions v = checker.checkNow(currentMem, currentCmd);
 
+            // A latest of null means GitHub could not be asked and no earlier check knew: say so,
+            // never "up to date" (that is what a failed check used to look like).
             System.out.printf("  kcp-memory    installed: %-10s  latest: %-10s  %s%n",
-                    v.currentMemory(), v.latestMemory(),
-                    v.memoryOutdated() ? "<-- UPDATE AVAILABLE" : "up to date");
+                    v.currentMemory(), v.latestMemory() != null ? v.latestMemory() : "unknown",
+                    v.memoryOutdated() ? "<-- UPDATE AVAILABLE"
+                            : v.latestMemory() == null ? "could not check (GitHub unreachable)" : "up to date");
             System.out.printf("  kcp-commands  installed: %-10s  latest: %-10s  %s%n",
                     v.currentCommands() != null ? v.currentCommands() : "not found",
-                    v.latestCommands() != null ? v.latestCommands() : "?",
+                    v.latestCommands() != null ? v.latestCommands() : "unknown",
                     v.currentCommands() == null ? "not installed here, not compared"
-                            : v.commandsOutdated() ? "<-- UPDATE AVAILABLE" : "up to date");
+                            : v.commandsOutdated() ? "<-- UPDATE AVAILABLE"
+                            : v.latestCommands() == null ? "could not check (GitHub unreachable)" : "up to date");
             System.out.println();
 
             if (!v.anyOutdated()) {
+                boolean unknown = v.latestMemory() == null || (v.currentCommands() != null && v.latestCommands() == null);
+                if (unknown) {
+                    System.out.println("Could not check everything: try again later.");
+                    return checkOnly ? 2 : 0; // 2 = could not tell (1 = update available)
+                }
                 System.out.println("Everything up to date.");
                 return 0;
             }
