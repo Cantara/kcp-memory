@@ -29,6 +29,8 @@
         <jackson.version>2.23.0</jackson.version>
         <picocli.version>4.7.7</picocli.version>
         <junit.version>6.1.3</junit.version>
+        <!-- Set by jacoco:prepare-agent; empty when JaCoCo is skipped. -->
+        <argLine></argLine>
     </properties>
 
     <dependencies>
@@ -114,6 +116,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
+                    <!-- Tests get an empty home directory: code that defaults to ~/.claude,
+                         ~/.kcp and so on must not read or write the developer's real data. -->
+                    <argLine>@{argLine} -Duser.home=${project.build.directory}/test-home</argLine>
                     <systemPropertyVariables>
                         <kcp.expected.version>${project.version}</kcp.expected.version>
                     </systemPropertyVariables>
