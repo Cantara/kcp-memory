@@ -87,12 +87,14 @@ public class AgentSessionStore {
                 FROM agent_sessions_fts f
                 JOIN agent_sessions a ON f.agent_id = a.agent_id
                 WHERE agent_sessions_fts MATCH ?
+                  AND""" + SessionStore.ownerRecallGate("a.parent_session_id") + """
                 ORDER BY rank
                 LIMIT ?
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, toFtsQuery(query));
-            ps.setInt(2, limit);
+            ps.setString(2, SessionStore.nowIsoForGate());
+            ps.setInt(3, limit);
             return mapResults(ps.executeQuery());
         }
     }
@@ -113,13 +115,15 @@ public class AgentSessionStore {
                 JOIN agent_sessions a ON f.agent_id = a.agent_id
                 WHERE agent_sessions_fts MATCH ?
                   AND a.parent_session_id = ?
+                  AND""" + SessionStore.ownerRecallGate("a.parent_session_id") + """
                 ORDER BY rank
                 LIMIT ?
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, toFtsQuery(query));
             ps.setString(2, parentSessionId);
-            ps.setInt(3, limit);
+            ps.setString(3, SessionStore.nowIsoForGate());
+            ps.setInt(4, limit);
             return mapResults(ps.executeQuery());
         }
     }
@@ -158,21 +162,23 @@ public class AgentSessionStore {
         }
     }
 
-    /** List agent sessions for a given parent session, newest first. */
+    /** List agent sessions for a given parent session, newest first. Empty if that session is forgotten or expired (#112). */
     public List<AgentSession> listByParent(String parentSessionId, int limit) throws SQLException {
         String sql = """
                 SELECT agent_id, parent_session_id, agent_slug, project_dir,
                        cwd, model, turn_count, tool_call_count, tool_names,
                        first_message, all_user_text,
                        first_seen_at, last_updated_at, message_count
-                FROM agent_sessions
+                FROM agent_sessions a
                 WHERE parent_session_id = ?
+                  AND""" + SessionStore.ownerRecallGate("a.parent_session_id") + """
                 ORDER BY first_seen_at DESC
                 LIMIT ?
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, parentSessionId);
-            ps.setInt(2, limit);
+            ps.setString(2, SessionStore.nowIsoForGate());
+            ps.setInt(3, limit);
             return mapResults(ps.executeQuery());
         }
     }
@@ -180,16 +186,17 @@ public class AgentSessionStore {
     /** List all agent sessions, optionally filtered by project. Newest first. */
     public List<AgentSession> list(String projectDir, int limit) throws SQLException {
         boolean filtered = projectDir != null && !projectDir.isBlank();
-        String sql = filtered
-                ? "SELECT agent_id, parent_session_id, agent_slug, project_dir, cwd, model, turn_count, tool_call_count, tool_names, first_message, all_user_text, first_seen_at, last_updated_at, message_count FROM agent_sessions WHERE project_dir = ? ORDER BY first_seen_at DESC LIMIT ?"
-                : "SELECT agent_id, parent_session_id, agent_slug, project_dir, cwd, model, turn_count, tool_call_count, tool_names, first_message, all_user_text, first_seen_at, last_updated_at, message_count FROM agent_sessions ORDER BY first_seen_at DESC LIMIT ?";
+        String sql = "SELECT agent_id, parent_session_id, agent_slug, project_dir, cwd, model, turn_count, "
+                + "tool_call_count, tool_names, first_message, all_user_text, first_seen_at, last_updated_at, "
+                + "message_count FROM agent_sessions a WHERE"
+                + (filtered ? " project_dir = ? AND" : "")
+                + SessionStore.ownerRecallGate("a.parent_session_id")
+                + "ORDER BY first_seen_at DESC LIMIT ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            if (filtered) {
-                ps.setString(1, projectDir);
-                ps.setInt(2, limit);
-            } else {
-                ps.setInt(1, limit);
-            }
+            int i = 1;
+            if (filtered) ps.setString(i++, projectDir);
+            ps.setString(i++, SessionStore.nowIsoForGate());
+            ps.setInt(i, limit);
             return mapResults(ps.executeQuery());
         }
     }

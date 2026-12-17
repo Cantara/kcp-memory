@@ -285,6 +285,23 @@ public class SessionStore {
             " s.forgotten_at IS NULL AND (s.valid_until IS NULL OR s.valid_until > ?) ";
 
     /**
+     * SQL predicate for rows that belong to a session (#112): true unless that session
+     * is forgotten or past its retention date. A row whose session is not indexed
+     * passes, there is nothing to forget. Takes one ?-parameter, the current instant.
+     *
+     * @param sessionIdColumn the column holding the owning session's id, e.g. {@code a.parent_session_id}
+     */
+    static String ownerRecallGate(String sessionIdColumn) {
+        return " NOT EXISTS (SELECT 1 FROM sessions gs WHERE gs.session_id = " + sessionIdColumn
+                + " AND (gs.forgotten_at IS NOT NULL"
+                + " OR (gs.valid_until IS NOT NULL AND gs.valid_until <= ?))) ";
+    }
+
+    static String nowIsoForGate() {
+        return nowIso();
+    }
+
+    /**
      * Full-text search using FTS5, gated by memory governance. Expired or
      * forgotten memories are skipped and never surfaced. Returns up to limit
      * live results, each carrying its provenance.
