@@ -43,7 +43,6 @@ class ForgottenSessionContentTest {
     void setUp() throws Exception {
         db = new MemoryDatabase(tmp.resolve("memory.db"));
         server = new McpServer(db);
-        UsageLogger.dbPath = tmp.resolve("usage.db");
 
         session("sess-secret1", "Handle the acme incident");
         session("sess-other22", "Write release notes");

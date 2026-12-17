@@ -42,7 +42,6 @@ class McpServerTest {
     void setUp() throws Exception {
         db = new MemoryDatabase(tmp.resolve("memory.db"));
         server = new McpServer(db);
-        UsageLogger.dbPath = tmp.resolve("usage.db");
 
         session("sess-aaa111", "/src/proj-a", "2026-01-01T10:00:00Z", "Investigate the OAuth token refresh", 3, 5);
         session("sess-bbb222", "/src/proj-b", "2026-02-01T09:00:00Z", "Plan the flyway migration", 1, 0);

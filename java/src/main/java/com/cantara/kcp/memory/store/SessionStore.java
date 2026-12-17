@@ -291,13 +291,14 @@ public class SessionStore {
      *
      * @param sessionIdColumn the column holding the owning session's id, e.g. {@code a.parent_session_id}
      */
-    static String ownerRecallGate(String sessionIdColumn) {
+    public static String ownerRecallGate(String sessionIdColumn) {
         return " NOT EXISTS (SELECT 1 FROM sessions gs WHERE gs.session_id = " + sessionIdColumn
                 + " AND (gs.forgotten_at IS NOT NULL"
                 + " OR (gs.valid_until IS NOT NULL AND gs.valid_until <= ?))) ";
     }
 
-    static String nowIsoForGate() {
+    /** The current instant, formatted for the ?-parameter of {@link #ownerRecallGate}. */
+    public static String nowIsoForGate() {
         return nowIso();
     }
 

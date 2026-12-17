@@ -432,7 +432,9 @@ public class PeerSyncService {
         String cursor = feedCursor(cursorStore.getLastPushSessionTs(peerId));
         int pushed = 0;
         for (int page = 0; page < MAX_PAGES_PER_CYCLE; page++) {
-            SessionStore.ChangePage changes = sessionStore.changesSince(cursor, PAGE, false);
+            // Recall gate on (#113): a node does not send out a session it has forgotten
+            // or whose retention date has passed.
+            SessionStore.ChangePage changes = sessionStore.changesSince(cursor, PAGE, true);
             if (changes.sessions().isEmpty()) break;
 
             List<JsonNode> localSessions = new ArrayList<>();
@@ -461,16 +463,20 @@ public class PeerSyncService {
         if (pushed > 0) LOG.fine("Pushed " + pushed + " sessions to " + peerId);
     }
 
-    private void pushEvents() throws IOException, InterruptedException, SQLException {
+    void pushEvents() throws IOException, InterruptedException, SQLException {
         String since = cursorStore.getLastPushEventTs(peerId);
-        String whereClause = since != null ? " WHERE event_ts > ?" : "";
+        // #113: leave out the events of a session this node has forgotten or that has expired.
+        String whereClause = " WHERE" + (since != null ? " te.event_ts > ? AND" : "")
+                + SessionStore.ownerRecallGate("te.session_id");
 
         List<JsonNode> localEvents = new ArrayList<>();
         try (PreparedStatement ps = db.getConnection().prepareStatement(
                 "SELECT event_ts, tool, command, session_id, project_dir, " +
-                "output_preview, source_instance, event_hash FROM tool_events" +
-                whereClause + " ORDER BY event_ts ASC LIMIT 200")) {
-            if (since != null) ps.setString(1, since);
+                "output_preview, source_instance, event_hash FROM tool_events te" +
+                whereClause + "ORDER BY te.event_ts ASC LIMIT 200")) {
+            int i = 1;
+            if (since != null) ps.setString(i++, since);
+            ps.setString(i, SessionStore.nowIsoForGate());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ObjectNode node = JSON.createObjectNode()
