@@ -39,6 +39,8 @@ public class EventStore {
         }
     }
 
+    // Reads leave out events whose session is forgotten or past its retention date (#112).
+
     /** Full-text search over command + project_dir. Returns newest-first. */
     public List<ToolEvent> search(String query, int limit) throws SQLException {
         String sql = """
@@ -46,13 +48,15 @@ public class EventStore {
                 FROM   tool_events_fts f
                 JOIN   tool_events te ON te.id = f.rowid
                 WHERE  tool_events_fts MATCH ?
+                  AND""" + SessionStore.ownerRecallGate("te.session_id") + """
                 ORDER  BY te.event_ts DESC
                 LIMIT  ?
                 """;
         List<ToolEvent> results = new ArrayList<>();
         try (PreparedStatement ps = db.getConnection().prepareStatement(sql)) {
             ps.setString(1, toFtsQuery(query));
-            ps.setInt(2, limit);
+            ps.setString(2, SessionStore.nowIsoForGate());
+            ps.setInt(3, limit);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) results.add(mapRow(rs));
             }
@@ -62,17 +66,16 @@ public class EventStore {
 
     /** List recent events, optionally filtered by project. */
     public List<ToolEvent> list(String projectDir, int limit) throws SQLException {
-        String sql = projectDir != null
-                ? "SELECT * FROM tool_events WHERE project_dir = ? ORDER BY event_ts DESC LIMIT ?"
-                : "SELECT * FROM tool_events ORDER BY event_ts DESC LIMIT ?";
+        String sql = "SELECT te.* FROM tool_events te WHERE"
+                + (projectDir != null ? " te.project_dir = ? AND" : "")
+                + SessionStore.ownerRecallGate("te.session_id")
+                + "ORDER BY te.event_ts DESC LIMIT ?";
         List<ToolEvent> results = new ArrayList<>();
         try (PreparedStatement ps = db.getConnection().prepareStatement(sql)) {
-            if (projectDir != null) {
-                ps.setString(1, projectDir);
-                ps.setInt(2, limit);
-            } else {
-                ps.setInt(1, limit);
-            }
+            int i = 1;
+            if (projectDir != null) ps.setString(i++, projectDir);
+            ps.setString(i++, SessionStore.nowIsoForGate());
+            ps.setInt(i, limit);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) results.add(mapRow(rs));
             }
@@ -80,11 +83,13 @@ public class EventStore {
         return results;
     }
 
-    /** Fetch a single event by its row id, or null if not found. */
+    /** Fetch a single event by its row id; null if not found or if its session is forgotten or expired. */
     public ToolEvent getById(long id) throws SQLException {
-        String sql = "SELECT * FROM tool_events WHERE id = ?";
+        String sql = "SELECT te.* FROM tool_events te WHERE te.id = ? AND"
+                + SessionStore.ownerRecallGate("te.session_id");
         try (PreparedStatement ps = db.getConnection().prepareStatement(sql)) {
             ps.setLong(1, id);
+            ps.setString(2, SessionStore.nowIsoForGate());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? mapRow(rs) : null;
             }

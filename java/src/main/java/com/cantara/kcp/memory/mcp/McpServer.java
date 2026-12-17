@@ -140,7 +140,8 @@ public class McpServer {
     // Request dispatch
     // ------------------------------------------------------------------
 
-    private String handle(String line) throws Exception {
+    /** One JSON-RPC request line in, one response line out (null for a notification). */
+    String handle(String line) throws Exception {
         JsonNode req    = mapper.readTree(line);
         String   method = req.path("method").asText("");
         JsonNode id     = req.get("id");  // null for notifications
