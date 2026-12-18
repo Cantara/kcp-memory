@@ -1,4 +1,6 @@
-import { hostname } from "node:os";
+import { readFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { join } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -7,6 +9,33 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 const KCP_BASE_URL = process.env.KCP_MEMORY_URL ?? "http://localhost:7735";
+
+/**
+ * The daemon's local listener expects `Authorization: Bearer <token>` (kcp-memory #108).
+ * KCP_MEMORY_TOKEN wins. Otherwise the token is read from ~/.kcp/daemon-token, but only for
+ * a daemon on this machine: this node's token is not sent to another host. Read on every
+ * call, so a daemon started after this server is picked up.
+ */
+function authHeaders(): Record<string, string> {
+  let token = process.env.KCP_MEMORY_TOKEN?.trim();
+  if (!token) {
+    let local = false;
+    try {
+      const host = new URL(KCP_BASE_URL).hostname;
+      local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    } catch {
+      local = false;
+    }
+    if (local) {
+      try {
+        token = readFileSync(join(homedir(), ".kcp", "daemon-token"), "utf8").trim();
+      } catch {
+        token = undefined; // an older daemon has no token file
+      }
+    }
+  }
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 // Matches the peer-id convention used for dispatch throughout ExoCortex — see
 // exocortex-neurons.md — so this needs no per-node config: it's whatever the
 // host is already known as.
@@ -88,7 +117,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     const response = await fetch(`${KCP_BASE_URL}/pending/result`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ taskId, result: text }),
       signal: AbortSignal.timeout(5000),
     });
@@ -123,7 +152,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function pollPending(): Promise<void> {
   try {
     const url = `${KCP_BASE_URL}/pending?peer=${encodeURIComponent(NODE_ID)}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(url, { headers: authHeaders(), signal: AbortSignal.timeout(5000) });
 
     if (response.status === 204) {
       return; // nothing queued

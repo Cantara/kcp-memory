@@ -177,6 +177,46 @@ public class SshTunnel {
         }
     }
 
+    /**
+     * Read the remote daemon's token (#108) with a one-off {@code ssh ... cat ~/.kcp/daemon-token}.
+     * The remote account is the daemon's owner, so it may read the file.
+     *
+     * @return the token, or null when the file is missing, SSH fails or the answer does not look like a token
+     */
+    public String readRemoteToken() {
+        try {
+            Process p = new ProcessBuilder(
+                    "ssh", "-p", String.valueOf(sshPort),
+                    "-o", "BatchMode=yes",
+                    "-o", "ConnectTimeout=10",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    sshUser + "@" + sshHost,
+                    "cat ~/.kcp/daemon-token")
+                    .redirectErrorStream(false)
+                    .start();
+            p.getOutputStream().close();
+            byte[] out = p.getInputStream().readNBytes(4096);
+            if (!p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return null;
+            }
+            return p.exitValue() == 0 ? asToken(new String(out, java.nio.charset.StandardCharsets.UTF_8)) : null;
+        } catch (IOException e) {
+            LOG.fine("Could not read the remote daemon token: " + e.getMessage());
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    /** The token in what the remote printed, or null if it is not one (a login banner, an error, nothing). */
+    static String asToken(String output) {
+        if (output == null) return null;
+        String t = output.strip();
+        return t.matches("[0-9a-f]{32,128}") ? t : null;
+    }
+
     private Process spawnSsh() throws IOException {
         // ssh -N -L localPort:127.0.0.1:7735 -p sshPort user@host
         // -N: no remote command

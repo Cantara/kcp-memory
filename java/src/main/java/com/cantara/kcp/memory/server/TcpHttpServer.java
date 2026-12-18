@@ -27,9 +27,15 @@ public class TcpHttpServer {
 
     private volatile boolean running = false;
     private ServerSocket serverSocket;
+    private volatile LocalAuth auth;
 
     public TcpHttpServer(int port) {
         this.port = port;
+    }
+
+    /** Check every request with {@code auth} before it reaches a handler (#108). Call before {@link #start()}. */
+    public void setAuth(LocalAuth auth) {
+        this.auth = auth;
     }
 
     /** Register a handler for the given path prefix (exact match preferred at dispatch time). */
@@ -66,6 +72,12 @@ public class TcpHttpServer {
 
     private void dispatch(Socket conn) {
         try (TcpExchange ex = new TcpExchange(conn)) {
+            LocalAuth a = auth;
+            if (a != null && !a.allows(ex.getRequestURI().getPath(), ex.getRequestHeader("Authorization"))) {
+                ex.sendResponse(401, "application/json; charset=utf-8",
+                        "{\"error\":\"Unauthorized\"}".getBytes());
+                return;
+            }
             KcpHandler handler = resolve(ex.getRequestURI().getPath());
             if (handler != null) {
                 handler.handle(ex);
