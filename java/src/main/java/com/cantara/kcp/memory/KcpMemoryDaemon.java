@@ -40,10 +40,9 @@ import java.util.logging.Logger;
  *   GET  /stats               — aggregate statistics
  *   POST /scan                — trigger incremental scan (fire-and-forget)
  *   GET  /events/search       — tool-call event search
- *   GET  /files?path=...      — directory listing (dirs-first, sorted)
- *   GET  /files/content?path= — read file content (max 1MB, UTF-8)
- *   POST /process             — systemctl action on named service
  * </pre>
+ * The file browser ({@code /files}) and process control ({@code /process}) are served only by
+ * the external listener ({@code --serve}), which requires an API key.
  */
 public class KcpMemoryDaemon {
 
@@ -72,10 +71,11 @@ public class KcpMemoryDaemon {
         this.port = port;
     }
 
-    public void start() throws Exception {
-        startTime = Instant.now();
-        server = new TcpHttpServer(port);
-
+    /**
+     * Routes of the local listener (127.0.0.1). It has no authentication yet (#108), so
+     * any local user can reach whatever is registered here.
+     */
+    void registerLocalRoutes(TcpHttpServer server) {
         IngestHandler ingestHandler = new IngestHandler(db);
         ingestHandler.setBroadcaster(broadcaster);
 
@@ -89,19 +89,22 @@ public class KcpMemoryDaemon {
         server.createContext("/ingest",        ingestHandler);
         server.createContext("/nodes",         new NodesHandler(nodeRegistry));
 
-        // File browser (hub-local)
-        FileHandler fileHandler = new FileHandler();
-        server.createContext("/files", fileHandler);
-
-        // Process control (hub-local)
-        ProcessHandler processHandler = new ProcessHandler();
-        server.createContext("/process", processHandler);
+        // The file browser (/files) and process control (/process) are NOT registered here
+        // (#108): they read the owner's home directory and run systemctl, and this listener
+        // answers any local user. They are served by the external listener, behind its API key.
 
         // Pending task queue (peer dispatch)
         PendingTaskStore pendingStore = new PendingTaskStore(db);
         PendingDispatchHandler pendingHandler = new PendingDispatchHandler(pendingStore);
         server.createContext("/dispatch/queue", pendingHandler);
         server.createContext("/pending", pendingHandler);
+    }
+
+    public void start() throws Exception {
+        startTime = Instant.now();
+        server = new TcpHttpServer(port);
+
+        registerLocalRoutes(server);
 
         server.start();
         LOG.info("kcp-memory daemon started on port " + port);
@@ -190,7 +193,7 @@ public class KcpMemoryDaemon {
         externalServer.createContext("/nodes", new NodesHandler(nodeRegistry));
         externalServer.createContext("/ws", new WsHandler(broadcaster));
 
-        // File browser + process control (hub-local, available externally)
+        // File browser + process control: only here, behind the API key (#108)
         externalServer.createContext("/files", new FileHandler());
         externalServer.createContext("/process", new ProcessHandler());
 
