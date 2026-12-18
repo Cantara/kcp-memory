@@ -48,4 +48,15 @@ class SshTunnelTest {
     void requiresUserInUri() {
         assertThrows(IllegalArgumentException.class, () -> SshTunnel.fromUri("ssh://host-without-user"));
     }
+
+    @Test
+    void onlyAHexTokenIsAcceptedFromTheRemote() {
+        String token = "0123456789abcdef".repeat(4);
+        assertEquals(token, SshTunnel.asToken(token + "\n"));
+        assertNull(SshTunnel.asToken(""));
+        assertNull(SshTunnel.asToken(null));
+        assertNull(SshTunnel.asToken("cat: /home/x/.kcp/daemon-token: No such file or directory"));
+        assertNull(SshTunnel.asToken("Welcome to the hub\n" + token), "a banner in front must not be taken as part of a token");
+        assertNull(SshTunnel.asToken("abc"), "too short");
+    }
 }

@@ -72,6 +72,8 @@ public class PeerSyncService {
     private ScheduledExecutorService scheduler;
     private NodeRegistry nodeRegistry;
     private TaskExecutor taskExecutor;
+    /** The peer daemon's local-listener token (#108), or null while unknown. */
+    private volatile String peerToken;
 
     /**
      * @param db              local database
@@ -123,6 +125,11 @@ public class PeerSyncService {
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         this.baseUrl = baseUrl;
         this.peerId = peerId;
+    }
+
+    /** Test seam: the peer daemon's token, as if it had been resolved. */
+    void usePeerTokenForTest(String token) {
+        this.peerToken = token;
     }
 
     /** Stop the sync service and close the tunnel. */
@@ -198,10 +205,10 @@ public class PeerSyncService {
     private void pollPendingTasks() {
         try {
             String url = baseUrl + "/pending?peer=" + localInstanceId;
-            HttpRequest request = HttpRequest.newBuilder()
+            HttpRequest request = authorized(HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(15))
-                    .GET()
+                    .GET())
                     .build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -508,17 +515,50 @@ public class PeerSyncService {
 
     // --- HTTP helpers ---
 
+    /** How long to wait before asking an SSH peer for its token again after a failed attempt. */
+    private static final long TOKEN_RETRY_MS = 5 * 60_000L;
+    private volatile long peerTokenTriedAt;
+
+    /** Add the peer daemon's token (#108) when it is known; a peer that does not require one ignores it. */
+    private HttpRequest.Builder authorized(HttpRequest.Builder request) {
+        String token = resolvePeerToken();
+        return token != null ? request.header("Authorization", "Bearer " + token) : request;
+    }
+
+    /**
+     * The token of the daemon at the other end, or null while it is unknown.
+     * KCP_MEMORY_PEER_TOKEN wins. Otherwise an SSH peer is asked for its ~/.kcp/daemon-token
+     * over SSH. A tcp:// peer needs KCP_MEMORY_PEER_TOKEN.
+     */
+    private String resolvePeerToken() {
+        if (peerToken != null) return peerToken;
+        String fromEnv = System.getenv("KCP_MEMORY_PEER_TOKEN");
+        if (fromEnv != null && !fromEnv.isBlank()) return peerToken = fromEnv.strip();
+
+        long now = System.currentTimeMillis();
+        if (peerTokenTriedAt != 0 && now - peerTokenTriedAt < TOKEN_RETRY_MS) return null;
+        peerTokenTriedAt = now;
+
+        // A tcp:// peer gets no token unless KCP_MEMORY_PEER_TOKEN is set: this node's own token
+        // must not be sent to whatever happens to listen on a configured port.
+        String found = tunnel != null ? tunnel.readRemoteToken() : null;
+        if (found != null) LOG.info("Using the daemon token of peer " + peerId);
+        return peerToken = found;
+    }
+
     private JsonNode fetchJson(String url) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = authorized(HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(15))
-                .GET()
+                .GET())
                 .build();
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
         if (response.statusCode() != 200) {
-            LOG.warning("Peer API returned " + response.statusCode() + " for " + url);
+            LOG.warning("Peer API returned " + response.statusCode() + " for " + url
+                    + (response.statusCode() == 401 ? " (the peer requires its daemon token: set KCP_MEMORY_PEER_TOKEN)" : ""));
+            if (response.statusCode() == 401) peerToken = null;
             return null;
         }
         return JSON.readTree(response.body());
@@ -526,11 +566,11 @@ public class PeerSyncService {
 
     private HttpResponse<String> postJson(String url, String body)
             throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = authorized(HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .POST(HttpRequest.BodyPublishers.ofString(body)))
                 .build();
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());

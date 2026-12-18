@@ -431,6 +431,25 @@ the daemon scans again when the file is due, so the index is at most one interva
 `scan --force` and `/scan?force=true` ignore the interval. Set
 `KCP_MEMORY_REPARSE_THROTTLE=off` to re-parse on every scan as before.
 
+### Local listener token
+
+The daemon listens on `127.0.0.1`, which every user account on the machine can reach. On
+start it creates `~/.kcp/daemon-token` (readable by its owner only), and clients send it as
+`Authorization: Bearer <token>`. `/health` needs no token.
+
+`KCP_MEMORY_LOCAL_AUTH` sets what happens to a request without a valid token:
+
+| Value | Behaviour |
+|---|---|
+| `warn` (default) | answered, and logged once per path |
+| `required` | refused with 401 |
+| `off` | no check, no token file |
+
+The default will become `required` in a later release. The hook script and the channel
+server in this repository send the token. Peer sync reads an `ssh://` peer's token over SSH;
+for a `tcp://` peer set `KCP_MEMORY_PEER_TOKEN`. The file browser and process control
+(`/files`, `/process`) are served only by the external listener (`--serve`), behind its API key.
+
 ---
 
 ## Daemon management

@@ -9,6 +9,7 @@ import com.cantara.kcp.memory.scanner.EventLogScanner;
 import com.cantara.kcp.memory.scanner.SessionScanner;
 import com.cantara.kcp.memory.server.EventBroadcaster;
 import com.cantara.kcp.memory.server.ExternalHttpServer;
+import com.cantara.kcp.memory.server.LocalAuth;
 import com.cantara.kcp.memory.server.TcpHttpServer;
 import com.cantara.kcp.memory.store.MemoryDatabase;
 import com.cantara.kcp.memory.store.PendingTaskStore;
@@ -105,6 +106,13 @@ public class KcpMemoryDaemon {
         server = new TcpHttpServer(port);
 
         registerLocalRoutes(server);
+        // #108: the local listener answers any user account on this machine, so requests must
+        // carry the token from ~/.kcp/daemon-token. Default for now: accept and warn.
+        LocalAuth.Mode authMode = LocalAuth.parseMode(System.getenv(LocalAuth.ENV_MODE));
+        server.setAuth(LocalAuth.forDaemon(authMode,
+                Path.of(System.getProperty("user.home"), ".kcp", LocalAuth.TOKEN_FILE), LOG::warning));
+        LOG.info("Local listener token check: " + authMode.name().toLowerCase()
+                + " (" + LocalAuth.ENV_MODE + "=off|warn|required)");
 
         server.start();
         LOG.info("kcp-memory daemon started on port " + port);

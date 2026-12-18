@@ -71,7 +71,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "9895da60e0f975f031bb2d0ee9114c0dfb3621a86b3a74ffba55344f7e282d44"
+      value: "241a68b2b42c80e1da7c57d4fc920dbe024a3835a8b0065d9c19aaf41867f0a5"
 
   - id: mcp-tools
     path: README.md
@@ -98,7 +98,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "9895da60e0f975f031bb2d0ee9114c0dfb3621a86b3a74ffba55344f7e282d44"
+      value: "241a68b2b42c80e1da7c57d4fc920dbe024a3835a8b0065d9c19aaf41867f0a5"
 
   - id: three-layer-model
     path: README.md
@@ -119,7 +119,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "9895da60e0f975f031bb2d0ee9114c0dfb3621a86b3a74ffba55344f7e282d44"
+      value: "241a68b2b42c80e1da7c57d4fc920dbe024a3835a8b0065d9c19aaf41867f0a5"
 
   # The procedural plane (§4.3a, RFC-0028): kcp-memory's four operational skills declared
   # as governed procedures. Tool names are Claude Code's — the runtime that adjudicates
